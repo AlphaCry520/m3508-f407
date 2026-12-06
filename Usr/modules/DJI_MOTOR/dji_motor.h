@@ -96,6 +96,6 @@ void dji_motor_enable(dji_motor_object_t *motor);
  * @param id   接收到的报文的标准 ID
  * @param data 接收到的报文的数据
  */
-void dji_motot_rx_callback(CAN_HandleTypeDef *can, uint32_t id, uint8_t *data);
+void dji_motor_rx_callback(CAN_HandleTypeDef *can, uint32_t id, uint8_t *data);
 
 #endif //MAGAZINE_TEST_ DJI_MOTOR_H

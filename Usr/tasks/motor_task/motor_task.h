@@ -40,4 +40,10 @@ void motor_SendTastFrame(void);
  */
 void Motor_Init(void);
 
+extern volatile int16_t  dbg_speed_rpm;
+
+/**
+ * @brief 电机调试数据更新
+ */
+void motor_debug_refresh(void);
 #endif //MAGAZINE_TEST_MOTOR_TASK_H

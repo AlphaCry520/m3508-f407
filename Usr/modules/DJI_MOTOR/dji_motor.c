@@ -35,7 +35,7 @@ struct dji_msg
     uint8_t data[8];
 };
 
-/* 当前使用单条 FDCAN 总线,三帧控制报文分别为 0x1FF/0x200/0x2FF */
+/* 当前使用单条 CAN 总线,三帧控制报文分别为 0x1FF/0x200/0x2FF */
 static struct dji_msg send_msg[3] =
 {
     [0] = {.id = 0x1FF},
@@ -138,7 +138,7 @@ static void decode_dji_motor(dji_motor_object_t *motor, uint8_t *data)
  * @param id   接收到的报文的标准 ID
  * @param data 接收到的报文的数据
  */
-void dji_motot_rx_callback(CAN_HandleTypeDef *can, uint32_t id, uint8_t *data)
+void dji_motor_rx_callback(CAN_HandleTypeDef *can, uint32_t id, uint8_t *data)
 {
     // 找到对应的实例后再调用decode_dji_motor进行解析
     for (size_t i = 0; i < idx; ++i)

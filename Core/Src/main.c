@@ -100,9 +100,29 @@ int main(void)
 
   time_base_init();
 
+  //CAN滤波器配置 启用零号滤波器 配置为32位掩码模式 全通 送到FIFO0准备接收
+  CAN_FilterTypeDef can_filter = {0};
+  can_filter.FilterBank = 0;
+  can_filter.FilterMode = CAN_FILTERMODE_IDMASK;
+  can_filter.FilterScale = CAN_FILTERSCALE_32BIT;
+  can_filter.FilterMaskIdHigh = 0x0000;
+  can_filter.FilterMaskIdLow = 0x0000;
+  can_filter.FilterIdHigh = 0x0000;
+  can_filter.FilterIdLow = 0x0000;
+  can_filter.FilterFIFOAssignment = CAN_RX_FIFO0;
+  can_filter.FilterActivation = ENABLE;
+  can_filter.SlaveStartFilterBank = 14;
+  HAL_CAN_ConfigFilter(&hcan1, &can_filter);
+
+  HAL_Delay(5000);
+
+  Motor_Init();
+
+
   /* 电调测试电流：500 ≈ 0.6A，C620 用大端序 */
-  test_data[0] = (uint8_t)(500 >> 8);
-  test_data[1] = (uint8_t)(500 & 0xFF);
+  /*test_data[0] = (uint8_t)(500 >> 8);
+  test_data[1] = (uint8_t)(500 & 0xFF);*/
+
 
   /* USER CODE END 2 */
 
@@ -114,11 +134,38 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     /* 4ms 周期发送 0x200 电流报文；C620 超时会停机，必须持续发 */
-    if ((HAL_GetTick() - t_can_last) >= 4U)
+    /*if ((HAL_GetTick() - t_can_last) >= 4U)
     {
       t_can_last = HAL_GetTick();
       motor_SendTastFrame();
+    }*/
+    /* 4ms 周期发送 0x200 电流报文；C620 超时会停机，必须持续发 */
+    if (HAL_GetTick() - t_can_last >= 4U)
+    {
+      t_can_last = HAL_GetTick();
+
+      float t_phase_s = 0.0f;
+      float amp_f = 0.0f;
+      uint16_t current_cmd;
+
+      //波形时间在0.0~2.0s间循环
+      t_phase_s = (float)(HAL_GetTick() % 2000) / 1000.0f;
+
+      //将时间映射到对应周期的转矩电流大小
+      if (t_phase_s <= 1.0f) amp_f = 500.0f + 500.0f * t_phase_s;
+      else amp_f = 1000.0f - 500.0f * (t_phase_s - 1.0f);
+
+      current_cmd = (uint16_t)amp_f;
+
+      //电流大端放数组低地址 注册一个电机 组1  0 1位
+
+      test_data[0] = (uint8_t)(current_cmd >> 8);
+      test_data[1] = (uint8_t)(current_cmd & 0xFF);
+      CAN_SendStdMsg(&hcan1, 0x200U, test_data);
+
+      motor_debug_refresh();
     }
+
   }
   /* USER CODE END 3 */
 }
@@ -171,12 +218,14 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 {
-  CAN_RxHeaderTypeDef hdr;
-  uint8_t buf[8];
-
-  if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &hdr, buf) != HAL_OK) return;
-
-  dji_motot_rx_callback(hcan, hdr.StdId, buf);
+  CAN_RxHeaderTypeDef rx_header;
+  uint8_t rx_data[8];
+  //从接收FIFO里读一帧
+  if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK)
+    return;
+  
+  if (rx_header.IDE == CAN_ID_STD && rx_header.RTR == CAN_RTR_DATA)
+  dji_motor_rx_callback(hcan, rx_header.StdId, rx_data);
 }
 
 /* USER CODE END 4 */

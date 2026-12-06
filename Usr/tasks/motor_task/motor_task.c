@@ -13,6 +13,9 @@
 
 uint32_t task_count_motor = 0;
 
+/* LinkScope调试观察转速 */
+volatile int16_t  dbg_speed_rpm = 0;
+
 /* 电机转速设定值,单位:度/秒(转子),可外部修改
  * 目标:输出轴 60 rpm,总减速比 268/17
  * 转子转速 = 60 × 268/17 ≈ 945.9 rpm = 5675.3 °/s
@@ -200,4 +203,19 @@ void motor_task(void)
     dji_motor_control();
     // motor_SendTastFrame();
     task_count_motor++;
+}
+
+/* 把电机 0 的转速镜像到 dbg_speed_rpm，供 LinkScope 观察 */
+void motor_debug_refresh(void)
+{
+    uint32_t primask;
+
+    if (MOTOR_NUM == 0 || motor_obj_table[0] == NULL) return;
+
+    primask = __get_PRIMASK();
+    __disable_irq();
+
+    dbg_speed_rpm = motor_obj_table[0]->measure.speed_rpm;
+
+    __set_PRIMASK(primask);
 }
