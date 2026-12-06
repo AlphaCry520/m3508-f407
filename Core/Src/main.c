@@ -157,11 +157,17 @@ int main(void)
 
       current_cmd = (uint16_t)amp_f;
 
-      //电流大端放数组低地址 注册一个电机 组1  0 1位
+      //电流大端放数组低地址 注册一个电机
+      //电调ID不确定 两帧8个电机控制段全发一边
 
-      test_data[0] = (uint8_t)(current_cmd >> 8);
-      test_data[1] = (uint8_t)(current_cmd & 0xFF);
+      for (int i = 0; i < 4; i++)
+      {
+        test_data[2 * i] = (uint8_t)(current_cmd >> 8);
+        test_data[2 * i + 1] = (uint8_t)(current_cmd & 0xFF);
+      }
+
       CAN_SendStdMsg(&hcan1, 0x200U, test_data);
+      CAN_SendStdMsg(&hcan1, 0x1FFU, test_data);
 
       motor_debug_refresh();
     }
