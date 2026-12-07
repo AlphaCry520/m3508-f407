@@ -60,7 +60,22 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/**
+ * @brief 手写注册用的电机控制回调
+ * @note  三角波：500 -> 1000（1s）-> 500（1s），周期 2s
+ */
+int16_t MyControl_Callback(struct dji_motor_object *motor)
+{
+  float control_current = 0;
+  float time_reminder = 0;
+  (void)motor;
 
+  time_reminder = (float)(HAL_GetTick() % 2000) / 1000.0f;//两秒循环 + 三角波电流计算
+  if (time_reminder <= 1.0f) control_current = 500.0f + 500.0f * time_reminder;
+  else control_current = 1000.0f - 500.0f * (time_reminder - 1.0f);
+
+  return (int16_t)control_current;
+}
 /* USER CODE END 0 */
 
 /**
@@ -94,30 +109,39 @@ int main(void)
   MX_GPIO_Init();
   MX_CAN1_Init();
   /* USER CODE BEGIN 2 */
-  /* 启动 CAN，并使能 FIFO0 接收中断 */
-  if (HAL_CAN_Start(&hcan1) != HAL_OK) { Error_Handler(); }
-  HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);
-
+  //配置时基
   time_base_init();
 
-  //CAN滤波器配置 启用零号滤波器 配置为32位掩码模式 全通 送到FIFO0准备接收
-  CAN_FilterTypeDef can_filter = {0};
-  can_filter.FilterBank = 0;
-  can_filter.FilterMode = CAN_FILTERMODE_IDMASK;
-  can_filter.FilterScale = CAN_FILTERSCALE_32BIT;
-  can_filter.FilterMaskIdHigh = 0x0000;
-  can_filter.FilterMaskIdLow = 0x0000;
-  can_filter.FilterIdHigh = 0x0000;
-  can_filter.FilterIdLow = 0x0000;
-  can_filter.FilterFIFOAssignment = CAN_RX_FIFO0;
-  can_filter.FilterActivation = ENABLE;
-  can_filter.SlaveStartFilterBank = 14;
-  HAL_CAN_ConfigFilter(&hcan1, &can_filter);
+  //接受过滤器配置 32位掩码模式全通进FIFO 0
+  CAN_FilterTypeDef can_filter0;
+  can_filter0.FilterActivation = ENABLE;
+  can_filter0.FilterBank = 0;
+  can_filter0.FilterFIFOAssignment = CAN_FILTER_FIFO0;
+  can_filter0.FilterIdHigh = 0x0000;
+  can_filter0.FilterIdLow = 0x0000;
+  can_filter0.FilterMaskIdHigh = 0x0000;
+  can_filter0.FilterMaskIdLow = 0x0000;
+  can_filter0.FilterMode = CAN_FILTERMODE_IDMASK;
+  can_filter0.FilterScale = CAN_FILTERSCALE_32BIT;
+  HAL_CAN_ConfigFilter(&hcan1, &can_filter0);
 
-  HAL_Delay(5000);
+  //启动CAN1
+  HAL_CAN_Start(&hcan1);
+  //启动CAN1接收中断(接收到信息就触发的中断)
+  HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING);
 
-  Motor_Init();
+  HAL_Delay(5000);//上电等待5秒（何意味等待）
 
+  //注册一个M3508电机
+  dji_motor_object_t dji_motor1_config = {0};
+  dji_motor1_config.can = &hcan1;
+  dji_motor1_config.control = MyControl_Callback;
+  dji_motor1_config.motor_type = M3508;
+  dji_motor1_config.rx_id = 0x201;//假设对应C620的ID为1
+  if (dji_motor_register(&dji_motor1_config) == NULL)
+  {
+    Error_Handler();      /* 注册失败：类型不支持 / 池满 / 配置为空 */
+  }
 
   /* 电调测试电流：500 ≈ 0.6A，C620 用大端序 */
   /*test_data[0] = (uint8_t)(500 >> 8);
@@ -130,6 +154,11 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+    if (HAL_GetTick() - t_can_last >= 4u)
+    {
+      t_can_last = HAL_GetTick();
+      dji_motor_control();
+    }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -139,38 +168,8 @@ int main(void)
       t_can_last = HAL_GetTick();
       motor_SendTastFrame();
     }*/
-    /* 4ms 周期发送 0x200 电流报文；C620 超时会停机，必须持续发 */
-    if (HAL_GetTick() - t_can_last >= 4U)
-    {
-      t_can_last = HAL_GetTick();
 
-      float t_phase_s = 0.0f;
-      float amp_f = 0.0f;
-      uint16_t current_cmd;
 
-      //波形时间在0.0~2.0s间循环
-      t_phase_s = (float)(HAL_GetTick() % 2000) / 1000.0f;
-
-      //将时间映射到对应周期的转矩电流大小
-      if (t_phase_s <= 1.0f) amp_f = 500.0f + 500.0f * t_phase_s;
-      else amp_f = 1000.0f - 500.0f * (t_phase_s - 1.0f);
-
-      current_cmd = (uint16_t)amp_f;
-
-      //电流大端放数组低地址 注册一个电机
-      //电调ID不确定 两帧8个电机控制段全发一边
-
-      for (int i = 0; i < 4; i++)
-      {
-        test_data[2 * i] = (uint8_t)(current_cmd >> 8);
-        test_data[2 * i + 1] = (uint8_t)(current_cmd & 0xFF);
-      }
-
-      CAN_SendStdMsg(&hcan1, 0x200U, test_data);
-      CAN_SendStdMsg(&hcan1, 0x1FFU, test_data);
-
-      motor_debug_refresh();
-    }
 
   }
   /* USER CODE END 3 */
@@ -197,8 +196,8 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.HSEState = RCC_HSE_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
-  RCC_OscInitStruct.PLL.PLLM = 25;
-  RCC_OscInitStruct.PLL.PLLN = 336;
+  RCC_OscInitStruct.PLL.PLLM = 6;
+  RCC_OscInitStruct.PLL.PLLN = 168;
   RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;
   RCC_OscInitStruct.PLL.PLLQ = 4;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
@@ -224,16 +223,20 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
 {
-  CAN_RxHeaderTypeDef rx_header;
-  uint8_t rx_data[8];
-  //从接收FIFO里读一帧
-  if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK)
-    return;
-  
-  if (rx_header.IDE == CAN_ID_STD && rx_header.RTR == CAN_RTR_DATA)
-  dji_motor_rx_callback(hcan, rx_header.StdId, rx_data);
-}
+ if (hcan->Instance == CAN1)
+ {
+   uint8_t rx_data[8] = {0};
+   CAN_RxHeaderTypeDef rx_header = {0};
+   if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &rx_header, rx_data) != HAL_OK)
+     return;
 
+   //接收到标准数据帧 进行解析
+   if (rx_header.IDE == CAN_ID_STD && rx_header.RTR == CAN_RTR_DATA)
+   {
+     dji_motor_rx_callback(hcan, rx_header.StdId, rx_data);//调用dji接收回调 接码对应实例的接收数据并存储在实例中
+   }
+ }
+}
 /* USER CODE END 4 */
 
 /**

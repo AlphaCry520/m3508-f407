@@ -90,12 +90,12 @@ void dji_motor_relax(dji_motor_object_t *motor);
 void dji_motor_enable(dji_motor_object_t *motor);
 
 /**
- * @brief 电机反馈报文接收回调函数,在 FDCAN 接收中断中调用
+ * @brief 电机反馈报文接收回调函数,在 CAN 接收中断中调用
  *
- * @param can  接收到报文的 FDCAN 句柄
+ * @param can  接收到报文的 CAN 句柄
  * @param id   接收到的报文的标准 ID
  * @param data 接收到的报文的数据
  */
 void dji_motor_rx_callback(CAN_HandleTypeDef *can, uint32_t id, uint8_t *data);
 
-#endif //MAGAZINE_TEST_ DJI_MOTOR_H
+#endif //MAGAZINE_TEST_DJI_MOTOR_H

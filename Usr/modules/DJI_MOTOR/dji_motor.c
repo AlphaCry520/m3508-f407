@@ -22,11 +22,11 @@ static dji_motor_object_t dji_motor_pool[DJI_MOTOR_CNT] = {0};
 static dji_motor_object_t *dji_motor_obj[DJI_MOTOR_CNT] = {NULL};
 
 /**
- * @brief 发送帧:同一组电机共用一帧控制报文,至多4个电机
+ * @brief 发送帧:同一组电机（电调）共用一帧控制报文,至多4个电机
  *
  * C610(m2006)/C620(m3508):0x1ff,0x200;
  * GM6020:0x1ff,0x2ff
- * 反馈(rx_id): GM6020: 0x204+id ; C610/C620: 0x200+id
+ * 反馈(rx_id): GM6020: 0x204+id ; C610/C620: 0x200+id（0x200 + 电调ID）
  */
 struct dji_msg
 {
@@ -222,7 +222,7 @@ dji_motor_object_t *dji_motor_register(dji_motor_object_t *config)
     memset(object, 0, sizeof(dji_motor_object_t));
 
     // 对接初始化配置
-    object->can = config->can;                 // 电机挂载的 FDCAN 句柄
+    object->can = config->can;                 // 电机挂载的 CAN 句柄
     object->motor_type = config->motor_type;   // 6020 or 2006 or 3508
     object->rx_id = config->rx_id;             // 电机接收报文的ID
     object->control = config->control;         // 电机控制器执行
